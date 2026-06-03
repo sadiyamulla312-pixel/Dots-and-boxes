@@ -1,0 +1,367 @@
+import tkinter as tk
+from tkinter import messagebox
+import random
+
+GRID_SIZE = 4
+DOT_SPACING = 100
+DOT_RADIUS = 5
+
+
+class DotsAndBoxes:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Dots and Boxes - Smart AI")
+        self.root.configure(bg="#f0f0f0")
+        self.root.resizable(False, False)
+
+        self.canvas = tk.Canvas(
+            root,
+            width=(GRID_SIZE - 1) * DOT_SPACING + 50,
+            height=(GRID_SIZE - 1) * DOT_SPACING + 50,
+            bg="white"
+        )
+        self.canvas.pack(pady=10)
+
+        self.score_label = tk.Label(
+            root,
+            text="Player: 0    AI: 0",
+            font=("Arial", 14, "bold"),
+            bg="#f0f0f0"
+        )
+        self.score_label.pack()
+
+        self.restart_btn = tk.Button(
+            root,
+            text="🔄 Try Again",
+            font=("Arial", 12, "bold"),
+            bg="lightgreen",
+            command=self.restart_game
+        )
+        self.restart_btn.pack(pady=10)
+
+        self.player_score = 0
+        self.ai_score = 0
+        self.current_player = "Player"
+
+        self.lines = set()
+        self.boxes = {}
+
+        self.draw_dots()
+        self.create_possible_lines()
+
+    def draw_dots(self):
+        for r in range(GRID_SIZE):
+            for c in range(GRID_SIZE):
+                x = 25 + c * DOT_SPACING
+                y = 25 + r * DOT_SPACING
+
+                self.canvas.create_oval(
+                    x - DOT_RADIUS, y - DOT_RADIUS,
+                    x + DOT_RADIUS, y + DOT_RADIUS,
+                    fill="black"
+                )
+
+    def create_possible_lines(self):
+
+        for r in range(GRID_SIZE):
+            for c in range(GRID_SIZE - 1):
+
+                x1 = 25 + c * DOT_SPACING
+                y1 = 25 + r * DOT_SPACING
+                x2 = 25 + (c + 1) * DOT_SPACING
+                y2 = y1
+
+                line = self.canvas.create_line(
+                    x1, y1, x2, y2,
+                    width=10,
+                    fill="white"
+                )
+
+                self.canvas.tag_bind(
+                    line,
+                    "<Button-1>",
+                    lambda e, a=(r, c), b=(r, c + 1), lid=line:
+                    self.player_move(a, b, lid)
+                )
+
+        for r in range(GRID_SIZE - 1):
+            for c in range(GRID_SIZE):
+
+                x1 = 25 + c * DOT_SPACING
+                y1 = 25 + r * DOT_SPACING
+                x2 = x1
+                y2 = 25 + (r + 1) * DOT_SPACING
+
+                line = self.canvas.create_line(
+                    x1, y1, x2, y2,
+                    width=10,
+                    fill="white"
+                )
+
+                self.canvas.tag_bind(
+                    line,
+                    "<Button-1>",
+                    lambda e, a=(r, c), b=(r + 1, c), lid=line:
+                    self.player_move(a, b, lid)
+                )
+
+    def normalize(self, a, b):
+        return tuple(sorted([a, b]))
+
+    def get_available_moves(self):
+        available = []
+        for item in self.canvas.find_all():
+            if self.canvas.type(item) == "line":
+                if self.canvas.itemcget(item, "fill") == "white":
+                    available.append(item)
+        return available
+
+    def would_complete_box(self, edge):
+        temp_lines = self.lines.copy()
+        temp_lines.add(edge)
+
+        count = 0
+
+        for r in range(GRID_SIZE - 1):
+            for c in range(GRID_SIZE - 1):
+
+                top = self.normalize((r, c), (r, c + 1))
+                bottom = self.normalize((r + 1, c), (r + 1, c + 1))
+                left = self.normalize((r, c), (r + 1, c))
+                right = self.normalize((r, c + 1), (r + 1, c + 1))
+
+                sides = [top, bottom, left, right]
+
+                if edge in sides:
+                    if sum(1 for s in sides if s in temp_lines) == 4:
+                        count += 1
+
+        return count
+
+    def creates_third_side(self, edge):
+        temp_lines = self.lines.copy()
+        temp_lines.add(edge)
+
+        for r in range(GRID_SIZE - 1):
+            for c in range(GRID_SIZE - 1):
+
+                top = self.normalize((r, c), (r, c + 1))
+                bottom = self.normalize((r + 1, c), (r + 1, c + 1))
+                left = self.normalize((r, c), (r + 1, c))
+                right = self.normalize((r, c + 1), (r + 1, c + 1))
+
+                sides = [top, bottom, left, right]
+
+                if edge in sides:
+                    if sum(1 for s in sides if s in temp_lines) == 3:
+                        return True
+        return False
+
+    def player_move(self, a, b, line_id):
+
+        if self.current_player != "Player":
+            return
+
+        edge = self.normalize(a, b)
+
+        if edge in self.lines:
+            return
+
+        self.lines.add(edge)
+        self.canvas.itemconfig(line_id, fill="blue")
+
+        scored = self.check_boxes("Player")
+        self.update_score()
+
+        if self.is_game_over():
+            self.end_game()
+            return
+
+        if not scored:
+            self.current_player = "AI"
+            self.root.after(400, self.ai_move)
+
+    def ai_move(self):
+
+        available = self.get_available_moves()
+
+        if not available:
+            self.end_game()
+            return
+
+        best_move = None
+
+        for move in available:
+
+            coords = self.canvas.coords(move)
+
+            p1 = (
+                round((coords[1] - 25) / DOT_SPACING),
+                round((coords[0] - 25) / DOT_SPACING)
+            )
+
+            p2 = (
+                round((coords[3] - 25) / DOT_SPACING),
+                round((coords[2] - 25) / DOT_SPACING)
+            )
+
+            edge = self.normalize(p1, p2)
+
+            if self.would_complete_box(edge) > 0:
+                best_move = move
+                break
+
+        if best_move is None:
+
+            safe_moves = []
+
+            for move in available:
+
+                coords = self.canvas.coords(move)
+
+                p1 = (
+                    round((coords[1] - 25) / DOT_SPACING),
+                    round((coords[0] - 25) / DOT_SPACING)
+                )
+
+                p2 = (
+                    round((coords[3] - 25) / DOT_SPACING),
+                    round((coords[2] - 25) / DOT_SPACING)
+                )
+
+                edge = self.normalize(p1, p2)
+
+                if not self.creates_third_side(edge):
+                    safe_moves.append(move)
+
+            if safe_moves:
+                best_move = random.choice(safe_moves)
+
+        if best_move is None:
+            best_move = random.choice(available)
+
+        move = best_move
+
+        coords = self.canvas.coords(move)
+
+        p1 = (
+            round((coords[1] - 25) / DOT_SPACING),
+            round((coords[0] - 25) / DOT_SPACING)
+        )
+
+        p2 = (
+            round((coords[3] - 25) / DOT_SPACING),
+            round((coords[2] - 25) / DOT_SPACING)
+        )
+
+        edge = self.normalize(p1, p2)
+
+        self.lines.add(edge)
+        self.canvas.itemconfig(move, fill="red")
+
+        scored = self.check_boxes("AI")
+        self.update_score()
+
+        if self.is_game_over():
+            self.end_game()
+            return
+
+        if not scored:
+            self.current_player = "Player"
+        else:
+            self.root.after(300, self.ai_move)
+
+    def check_boxes(self, player):
+
+        scored = False
+
+        for r in range(GRID_SIZE - 1):
+            for c in range(GRID_SIZE - 1):
+
+                if (r, c) in self.boxes:
+                    continue
+
+                top = self.normalize((r, c), (r, c + 1))
+                bottom = self.normalize((r + 1, c), (r + 1, c + 1))
+                left = self.normalize((r, c), (r + 1, c))
+                right = self.normalize((r, c + 1), (r + 1, c + 1))
+
+                if all(e in self.lines for e in [top, bottom, left, right]):
+
+                    self.boxes[(r, c)] = player
+
+                    x = 25 + c * DOT_SPACING + DOT_SPACING / 2
+                    y = 25 + r * DOT_SPACING + DOT_SPACING / 2
+
+                    color = "lightblue" if player == "Player" else "pink"
+
+                    self.canvas.create_rectangle(
+                        x - 35, y - 35,
+                        x + 35, y + 35,
+                        fill=color,
+                        outline=color
+                    )
+
+                    self.canvas.create_text(
+                        x, y,
+                        text="P" if player == "Player" else "AI",
+                        font=("Arial", 14, "bold")
+                    )
+
+                    if player == "Player":
+                        self.player_score += 1
+                    else:
+                        self.ai_score += 1
+
+                    scored = True
+
+        return scored
+
+    def update_score(self):
+        self.score_label.config(
+            text=f"Player: {self.player_score}    AI: {self.ai_score}"
+        )
+
+    def is_game_over(self):
+        return len(self.boxes) == (GRID_SIZE - 1) * (GRID_SIZE - 1)
+
+    def restart_game(self):
+
+        self.canvas.delete("all")
+
+        self.player_score = 0
+        self.ai_score = 0
+        self.current_player = "Player"
+
+        self.lines = set()
+        self.boxes = {}
+
+        self.update_score()
+
+        self.draw_dots()
+        self.create_possible_lines()
+
+    def end_game(self):
+
+        if self.player_score > self.ai_score:
+            winner = "🎉 Player Wins!"
+        elif self.ai_score > self.player_score:
+            winner = "🤖 AI Wins!"
+        else:
+            winner = "🤝 Match Draw!"
+
+        result = messagebox.askyesno(
+            "Game Over",
+            f"{winner}\n\nPlayer Score: {self.player_score}\nAI Score: {self.ai_score}\n\nPlay Again?"
+        )
+
+        if result:
+            self.restart_game()
+        else:
+            self.root.destroy()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    DotsAndBoxes(root)
+    root.mainloop()
